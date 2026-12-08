@@ -132,8 +132,17 @@ export async function collectPending({ drive, modeKey, libName, uploads = [], ne
     return toItem({ stem: w.id, name: w.name, type: w.type, size: w.size, url: w.url, main: `local:${w.id}`, meta: meta()[w.id], note, upload });
   });
   // 2. in the Drive inbox, not added to Eagle yet
-  let reqs = null, deletes = null;
-  if (network && drive) { try { ({ files: reqs, deletes } = await inboxRequests(drive, modeKey)); } catch { /* offline: the last answer */ } }
+  let reqs = null, deletes = null, pc = null;
+  if (network && drive) {
+    try {
+      const inbox = await inboxRequests(drive, modeKey);
+      ({ files: reqs, deletes } = inbox);
+      // What still waits for Eagle on the computer (videos, links, deletes of this library), and the last sign of a computer.
+      const waiting = [...inbox.files, ...inbox.deletes, ...inbox.links].filter((r) => r.status === 'pending' && sameLibrary(r, libName));
+      const seen = inbox.computers.filter((c) => sameLibrary(c, libName) && Date.parse(c.seen)).sort((a, b) => Date.parse(b.seen) - Date.parse(a.seen))[0] || null;
+      pc = { waiting: waiting.length, oldest: Math.min(...waiting.map((r) => Date.parse(r.sentAt) || stemTime(r.stem))), seen: seen ? Date.parse(seen.seen) : 0, host: seen ? seen.host || '' : '', version: seen ? seen.version || '' : '' };
+    } catch { /* offline: the last answer */ }
+  }
   if (reqs) lsSet(LIST_KEY(modeKey), reqs.filter((r) => r.status !== 'done' && r.status !== 'error').slice(0, 60));
   const list = reqs || lsGet(LIST_KEY(modeKey), []) || [];
   const onPhone = new Set(local.map((w) => w.id));
@@ -168,7 +177,7 @@ export async function collectPending({ drive, modeKey, libName, uploads = [], ne
     ...fetchThumbs.slice(0, 12).map(([stem, link]) => driveThumb(stem, link, token).catch(() => false)),
     ...captures,
   ]).then((r) => r.some(Boolean));
-  return { items, done: reqs ? reqs.filter((r) => r.status === 'done').map((r) => r.stem) : [], thumbs, deletes, net: !!reqs };
+  return { items, done: reqs ? reqs.filter((r) => r.status === 'done').map((r) => r.stem) : [], thumbs, deletes, net: !!reqs, pc };
 }
 
 /**

@@ -193,6 +193,31 @@ latest GitHub release, looked up through `api.github.com`; falls back to the rel
 Settings → Battery path moved to the "Off" state as a fallback. `install.sh` says the same. Instagram's `/embed/` pages
 answer `X-Frame-Options: DENY`, so a saved link can't be played inside Perch before it is downloaded.
 
+### v18 and plugin 1.5.3 — the computer side can't go quiet unnoticed (2026-12-08)
+
+What happened: from 2026-11-13 to 2026-12-08 nothing the phone sent reached Eagle (19 videos, links and deletes all
+`pending`, the only computer note still from 2026-11-13) and nobody noticed. Findings:
+- The Mac's Eagle (open for weeks, library `fadil`) only had the user's ORIGINAL Video Grabber 1.0.0 imported
+  (`~/Documents/video graber/...`, no `perch-inbox.js`), so it never looked at the inbox. A lasting copy of the Perch
+  plugin now sits in `~/Documents/Video Grabber Perch/eagle-video-downloader`; it still has to be imported in Eagle
+  there (Plugins → Developer options → Import plugin, after removing the old entry). Computer use wasn't set up, so it
+  wasn't done from the session.
+- Windows had 1.5.1/1.5.2 but left no note after its first session. Not confirmed why. The plugin could hang for good:
+  `scan()` awaited `eagle.library.info()` with no limit (it doesn't answer while Eagle is still loading at autostart),
+  and the inbox only started after `await FFmpegManager.init()` / `YtDlpManager.checkInstalled()`.
+- Plugin 1.5.3: the inbox starts first in `onPluginCreate` (before any await); every Eagle call has a time limit; a
+  check with no progress for 10 min is replaced; nothing is added while the library is unknown; videos no longer wait for
+  a running download (links do); pending Perch links get `downloadAll()` from the inbox check (Telegram is blocked in
+  Iraq, and only its poll used to start them); the computer note carries `version` and `last`; the window shows a
+  "Phone: ON / can't find Perch Inbox / waiting for Eagle" chip; when the inbox isn't found a note
+  `Perch - phone inbox not found (<computer>).txt` is written next to the library (it syncs, so it can be read elsewhere).
+- Perch v18: `inboxRequests` also returns `links` and `computers`; `collectPending` returns `pc` (`waiting`, `oldest`,
+  `seen`, `host`, `version`); `notePc` shows "N waiting for Eagle on your computer" in the notice slot when things have
+  waited 3 h and no computer looked in 3 h (`setNotice` gives it the slot only when nothing else is shown); tapping
+  opens `openComputerSheet()`.
+- Tests: `../perch-tests/plugin-robust.js` (19 checks; 1.5.2 fails them where it hung) and the "computer reminder" step
+  in `perch-links.mjs`.
+
 ### Tests moved next to the repo
 
 The session-scratch suites (`run.sh`, `runb.sh`, `v14-quick/`, the plugin sandbox tests) were in the system temp folder and

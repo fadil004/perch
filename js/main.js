@@ -649,6 +649,8 @@ async function openLibrary(lib) {
   S.pending = [];
   S.pendingSig = '';
   S.pendingStems = new Set();
+  S.pc = null;
+  S.pcDue = '';   // (the reminder about the computer belongs to the library that was open)
   lsSet(`perch.lib.${S.modeKey}`, lib);
   S.view = lsGet(`perch.view.${S.modeKey}.${lib.id}`, { type: 'all' });
   S.snap = null;
@@ -777,6 +779,10 @@ function onAuthLost() {
 }
 
 function setNotice(text, action) {
+  // Nothing more pressing to say: the reminder that the computer hasn't taken what this phone sent (see notePc).
+  const pc = !text && !!S.pcDue && S.screen === 'main';
+  if (pc) { text = S.pcDue; action = openComputerSheet; }
+  if (pc) el.notice.dataset.pc = '1'; else delete el.notice.dataset.pc;
   if (!text) { if (!el.notice.hidden) { el.notice.hidden = true; requestAnimationFrame(() => { grid.measureTop(); measureHero(); }); } return; }
   const shown = el.notice.hidden;
   el.notice.hidden = false;
@@ -1095,6 +1101,7 @@ function refreshPending({ network = true } = {}) {
       network: network && (S.mode === 'demo' || tokenValid()), token: S.mode === 'drive' ? token() : '',
     });
     if (S.lib !== lib) return;
+    if (r.pc) notePc(r.pc);
     settleDeletes(r);
     // Eagle added one: bring the real item in (it takes the pending tile's place).
     if (r.done.some((stem) => S.pendingStems.has(stem))) runSync({ background: true });
@@ -1109,6 +1116,36 @@ function refreshPending({ network = true } = {}) {
     if (again) refreshPending({ network: again === 'net' });
   });
   return S.pendingP;
+}
+
+// ── is the computer taking what this phone sends? ────────────────────────────────────────────────────────
+// Video Grabber leaves a note in the inbox while Eagle runs. When things have waited for hours and no computer has
+// looked in that time, Perch says so at the top, instead of the phone and the computer drifting apart unnoticed.
+const PC_LATE = 3 * 3600_000;
+function notePc(pc) {
+  S.pc = pc;
+  const late = pc.waiting > 0 && Date.now() - pc.oldest > PC_LATE && Date.now() - pc.seen > PC_LATE;
+  S.pcDue = late ? `${pc.waiting} waiting for Eagle on your computer` : '';
+  if (el.notice.hidden || el.notice.dataset.pc) setNotice(null);   // draw or clear it, unless something more pressing is up
+}
+
+function openComputerSheet() {
+  const pc = S.pc || { waiting: 0 };
+  const step = (n, ...parts) => h('li', null, h('span', { class: 'step-n' }, String(n)), h('span', { class: 'step-t' }, ...parts));
+  const who = pc.seen
+    ? `Eagle on ${pc.host || 'your computer'} last looked ${timeAgo(pc.seen)}${pc.version ? ` (Video Grabber ${pc.version})` : ' (an older Video Grabber)'}.`
+    : 'No computer has looked at what this phone sent yet.';
+  openSheet({
+    title: 'Waiting for your computer',
+    sub: `${pc.waiting} sent from this phone ${pc.waiting === 1 ? 'is' : 'are'} waiting for Eagle. ${who}`,
+    body: [
+      h('ol', { class: 'steps' },
+        step(1, 'Open ', h('b', null, 'Eagle'), ' on the computer', S.lib ? ` with the library “${S.lib.name.replace(/\.library$/i, '')}”.` : '.'),
+        step(2, 'Open ', h('b', null, 'Video Grabber'), ' there. Its top line should say ', h('b', null, 'Phone: ON'), '.', h('small', null, 'Anything else on that line is the reason. No such line: install the newest Video Grabber.')),
+        step(3, h('b', null, 'Google Drive for desktop'), ' has to be running on that computer, signed in to this Google account.')),
+      h('p', { class: 'link-note dl-note' }, 'Nothing is lost meanwhile: it all stays in Google Drive until Eagle takes it.'),
+    ],
+  });
 }
 
 function setPending(items) {

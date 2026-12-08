@@ -12,6 +12,7 @@ import { lsGet, lsSet } from './util.js';
 export const INBOX_NAME = 'Perch Inbox';
 const folderKey = (modeKey) => `perch.inbox.${modeKey}`;
 const REQUEST_NAME = /^\d{13}-[a-z0-9]+\.json$/;
+const COMPUTER_NAME = /^computer-[a-z0-9-]+\.txt$/;
 
 /** The first http(s) link in whatever an app shared (some put it in the text, some in the title). */
 export function extractUrl(...parts) {
@@ -167,7 +168,7 @@ const VIDEO_FIELDS = 'id,name,size,mimeType,modifiedTime,thumbnailLink,videoMedi
  */
 export async function inboxRequests(drive, modeKey) {
   const files = await listInbox(drive, modeKey, VIDEO_FIELDS);
-  if (!files) return { files: [], deletes: [] };
+  if (!files) return { files: [], deletes: [], links: [], computers: [] };
   const byName = new Map(files.map((f) => [f.name, f]));
   const old = lsGet(CACHE_KEY(modeKey), {}) || {};
   const cache = {};
@@ -190,17 +191,29 @@ export async function inboxRequests(drive, modeKey) {
     cache[f.id] = { m, b: body };
     reqs.push({ ...body, id: f.id, stem: f.name.replace(/\.json$/, ''), m: f.modifiedTime || '' });
   }));
+  // The note each computer leaves while Eagle runs there with Video Grabber ({ host, library, seen, version, last }):
+  // it tells whether anything is taking what the phone sends.
+  const computers = [];
+  await Promise.all(files.filter((f) => COMPUTER_NAME.test(f.name)).map(async (f) => {
+    const key = `c:${f.id}`;
+    let body = old[key] && old[key].m === f.modifiedTime ? old[key].b : null;
+    if (!body) { try { const j = await drive.json(f.id); body = { host: j.host, library: j.library, seen: j.seen, version: j.version, last: j.last }; } catch { body = old[key] ? old[key].b : null; } }
+    if (!body) return;
+    cache[key] = { m: f.modifiedTime, b: body };
+    computers.push(body);
+  }));
   lsSet(CACHE_KEY(modeKey), cache);
   // Two request files with the same name (a create retried after its answer was lost): one entry, the one
   // written last (the plugin's answer lands there).
   const byStem = new Map();
   for (const r of reqs) { const o = byStem.get(r.stem); if (!o || r.m > o.m || (r.m === o.m && r.id > o.id)) byStem.set(r.stem, r); }
-  const out = [], deletes = [];
+  const out = [], deletes = [], links = [];
   for (const { m, ...r } of byStem.values()) {
     if (r.kind === 'file') out.push({ ...r, video: byName.get(r.file) || null });
     else if (r.kind === 'delete') deletes.push(r);
+    else if (!r.kind && r.url) links.push(r);
   }
-  return { files: out.sort((a, b) => b.stem.localeCompare(a.stem)), deletes };
+  return { files: out.sort((a, b) => b.stem.localeCompare(a.stem)), deletes, links, computers };
 }
 
 /** Only the 'file' requests (see inboxRequests). */
